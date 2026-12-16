@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="system" method="upgrade">
+ <name>DJ Catalogue — One-time Login</name><author>DJ-Extensions</author><version>0.1.2</version><description>One-use primary login tickets for existing accounts. Native MFA remains active.</description>
+ <namespace path="src">DJ\Plugin\System\Catalogsso</namespace>
+ <files><folder plugin="djcatalogsso">services</folder><folder>src</folder><folder>sql</folder><filename>script.php</filename></files>
+ <scriptfile>script.php</scriptfile>
+ <install><sql><file driver="mysql" charset="utf8">sql/install.mysql.sql</file><file driver="postgresql" charset="utf8">sql/install.postgresql.sql</file></sql></install>
+ <config><fields name="params"><fieldset name="basic"><field name="canonical_root" type="url" label="Installation URL" required="true"/><field name="instance_id" type="text" label="Installation ID" readonly="true"/></fieldset></fields></config>
+</extension>

@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS `#__dj_catalog_sso` (`id` CHAR(64) NOT NULL, `expires` BIGINT NOT NULL, `body` TEXT NOT NULL, PRIMARY KEY (`id`), KEY `expires_idx` (`expires`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
