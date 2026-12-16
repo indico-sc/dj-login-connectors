@@ -27,8 +27,24 @@ final class Extension extends CMSPlugin implements SubscriberInterface {
         $app->sendHeaders();
         Protocol::headers($nonce);header('Content-Type: '.$type.'; charset=utf-8');http_response_code($status);
     }
+    private static function failureDiagnostic(\Throwable $failure):array {
+        // Code metadata only: no exception values, arguments, URLs or trace.
+        $function='unclassified';
+        if (preg_match('/^(?:Too few arguments to function )?([A-Za-z_\\\\][A-Za-z0-9_\\\\]*(?:::[A-Za-z_][A-Za-z0-9_]*)?)\(\)/',$failure->getMessage(),$m)) {
+            if (str_starts_with($m[1],'Joomla\\') || str_starts_with($m[1],'DJ\\Plugin\\') || in_array($m[1],['header','setcookie','count','array_merge','htmlspecialchars'],true)) $function=$m[1];
+        }
+        $file=str_replace('\\','/',$failure->getFile());
+        $subsystem=match(true){str_contains($file,'/libraries/vendor/joomla/')=>'framework',str_contains($file,'/libraries/src/')=>'cms_core',str_contains($file,'/plugins/')=>'plugin',str_contains($file,'/templates/')=>'template',str_contains($file,'/administrator/components/')=>'component',default=>'unclassified'};
+        return ['function'=>$function,'subsystem'=>$subsystem];
+    }
     private function json(array $data,int $status=200):never {
-        $this->responseHeaders('application/json',$status);echo json_encode($data,JSON_THROW_ON_ERROR);$this->getApplication()->close();
+        $this->responseHeaders('application/json',$status);
+        if (isset($data['cms']) && $data['cms']==='joomla') {
+            $phpJson=false;
+            foreach (headers_list() as $header) if (str_starts_with(strtolower($header),'content-type: application/json')) $phpJson=true;
+            $data['response_diagnostic']=['implementation'=>'joomla-0.1.5','php_json_header'=>$phpJson,'document_json_mime'=>$this->getApplication()->getDocument()->getMimeEncoding()==='application/json','headers_already_sent'=>headers_sent()];
+        }
+        echo json_encode($data,JSON_THROW_ON_ERROR);$this->getApplication()->close();
     }
     public function handle():void {
         $app=$this->getApplication();$action=$app->input->getCmd('djc_sso','');
@@ -66,6 +82,6 @@ final class Extension extends CMSPlugin implements SubscriberInterface {
             $phase='native_login';$ok=$app->login(['username'=>'DJC_ONE_TIME_PRIMARY','password'=>'DJC_ONE_TIME_PRIMARY','djc_ticket'=>(string)($_POST['djc_ticket']??'')],['action'=>'core.login.admin','remember'=>false,'silent'=>false]);
             if ($ok!==true) throw new Refused('CMS_NATIVE_LOGIN_REFUSED');
             $phase='redirect';Protocol::headers();$app->redirect($base,303);$app->close();
-        } catch (\Throwable $failure) { $code=match($phase){'native_login'=>'CMS_NATIVE_LOGIN_UNCONFIRMED','redirect'=>match(true){$failure instanceof \TypeError=>'CMS_REDIRECT_TYPE_UNCONFIRMED',$failure instanceof \InvalidArgumentException=>'CMS_REDIRECT_ARGUMENT_UNCONFIRMED',$failure instanceof \RuntimeException=>'CMS_REDIRECT_RUNTIME_UNCONFIRMED',default=>'CMS_REDIRECT_UNCONFIRMED'},default=>'CMS_SSO_REFUSED'};$this->json(['format'=>Protocol::FORMAT,'error'=>$code],403); }
+        } catch (\Throwable $failure) { $code=match($phase){'native_login'=>'CMS_NATIVE_LOGIN_UNCONFIRMED','redirect'=>match(true){$failure instanceof \TypeError=>'CMS_REDIRECT_TYPE_UNCONFIRMED',$failure instanceof \InvalidArgumentException=>'CMS_REDIRECT_ARGUMENT_UNCONFIRMED',$failure instanceof \RuntimeException=>'CMS_REDIRECT_RUNTIME_UNCONFIRMED',default=>'CMS_REDIRECT_UNCONFIRMED'},default=>'CMS_SSO_REFUSED'};$this->json(['format'=>Protocol::FORMAT,'error'=>$code,'diagnostic'=>self::failureDiagnostic($failure)],403); }
     }
 }

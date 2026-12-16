@@ -2,25 +2,25 @@
   "catalogue_or_credentials_included": false,
   "files": {
     "cms-sso/build.py": "5f7711481f5efaa97782d163b9f92efbdd849b1ef01d658a0e4e6f4edd6eb7a2",
-    "cms-sso/common/Protocol.php": "09546fd69683e71e53825589b1f4d6d2e0c73210ad6b7b90a80783e0d9146fd4",
-    "cms-sso/install-cli.php": "c2378a4eb2b650fb5bf81c9a9535c01d5ba8bfdde1df52fe9cb94817409d55ea",
-    "cms-sso/joomla/authentication/djcatalogsso.xml": "987f0ac7470fbcc19d1d6d235a75cbde0d73a5ed114a998cf306e110d5dfff79",
+    "cms-sso/common/Protocol.php": "1e02dfa41d31014a63a90a68da4dd3a536b6caf130ea4ed541e4c8614971e3cb",
+    "cms-sso/install-cli.php": "4e2758838775f13d99930f38c99ff344f30de618c620a1ac01c52b3a562e45d2",
+    "cms-sso/joomla/authentication/djcatalogsso.xml": "a957786be6ba431f6e0db1e76104cd1334c491d2f4b245600a5164d8c6ed143c",
     "cms-sso/joomla/authentication/services/provider.php": "0f60f0f4ca3ddb2db6b412060a1a8d00610c79fc85356691e91145feede6c643",
     "cms-sso/joomla/authentication/src/Extension.php": "4a9993a09198070fbb3e71a9c1072d55d9471faa8ad739c05acb901da7b30ae5",
-    "cms-sso/joomla/pkg_djcatalogsso.xml": "45f471e26904247e2dfe5486b45ffbd340b03e1d88729819bc88ab56dd12e7bf",
+    "cms-sso/joomla/pkg_djcatalogsso.xml": "8d8a3bb293574b6ce389c44c7d3a4a804c1275124fac296d98be72940a7d1baf",
     "cms-sso/joomla/script.php": "64d076ba8548c508a6f3848eba0b4ff92811d56c713c0a2b781d0248234fcbbc",
-    "cms-sso/joomla/system/djcatalogsso.xml": "efe2206a899ea8272d07a130d71c7beba926ad6eac82d205d18755b53fa644ef",
+    "cms-sso/joomla/system/djcatalogsso.xml": "0b774fbefb83d581735a5e7e1a416e9eec99f2ced0ea854b76905e2e54b969ab",
     "cms-sso/joomla/system/script.php": "95582404e1454595d913c0f496790de9f063d4acf2035ac9adf0b7f34fd05573",
     "cms-sso/joomla/system/services/provider.php": "d9649377a173ef3ffa782acfed02045732de32d951c2ae36c769c7f4dc61c2ad",
     "cms-sso/joomla/system/sql/install.mysql.sql": "bdb0fedcb2d067cade0684bbf2e539f29b2b7935ca64a94c55128fa9c093a539",
     "cms-sso/joomla/system/sql/install.postgresql.sql": "38b50c7bf920fab82b9957a7a1f5f58e0b2f010ec534d77f3236f744b9f188fb",
     "cms-sso/joomla/system/src/Context.php": "e650450e36e0cb5528eab5563a6fb33a5cb6f46feb3934bb8fe119c0cca7f0dd",
-    "cms-sso/joomla/system/src/Extension.php": "bd54d7300f2b9d7d06423b2ce224cc898cef1996a951a63b9fe879783ecde5dc",
-    "cms-sso/joomla/system/src/Protocol.php": "09546fd69683e71e53825589b1f4d6d2e0c73210ad6b7b90a80783e0d9146fd4",
+    "cms-sso/joomla/system/src/Extension.php": "8c42b4475b97816aebba48f51cdf94d9296aa60bc7bc191001df8a11a635dfe8",
+    "cms-sso/joomla/system/src/Protocol.php": "1e02dfa41d31014a63a90a68da4dd3a536b6caf130ea4ed541e4c8614971e3cb",
     "cms-sso/joomla/system/src/Store.php": "53c2ac0836cb4a8df8a1798d6b0fef01e784c2324b3f9c2a158bfa37c1edc494",
-    "cms-sso/wordpress/Protocol.php": "09546fd69683e71e53825589b1f4d6d2e0c73210ad6b7b90a80783e0d9146fd4",
-    "cms-sso/wordpress/dj-catalogue-sso.php": "b6f6256aa8ae8aa7eba6bb665920fbf1f393fd9b56c027715af5e0b95d69aced"
+    "cms-sso/wordpress/Protocol.php": "1e02dfa41d31014a63a90a68da4dd3a536b6caf130ea4ed541e4c8614971e3cb",
+    "cms-sso/wordpress/dj-catalogue-sso.php": "c0115bff2c3f33a04da97b4a57764b0dda74e7fe255556c6270603357e0e1ff4"
   },
   "format": "dj-public-connectors-source/1",
-  "private_source_revision": "0eee9ab7ac818c4a128a9a7369f2cd3910a26953"
+  "private_source_revision": "ee9f5ee63325ba1ffa615cfae98a05ee515e6e41"
 }
