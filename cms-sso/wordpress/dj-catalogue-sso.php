@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DJ Catalogue — One-time Login
  * Description: One-use entry for existing accounts through the private DJ Catalogue client.
- * Version: 0.1.6
+ * Version: 0.1.7
  * Requires PHP: 8.1
  * License: GPL-2.0-or-later
  */
@@ -69,6 +69,13 @@ register_activation_hook(__FILE__,function():void {
     (new DJCWordPressStore($wpdb))->install();
     add_option('dj_catalog_sso_instance',bin2hex(random_bytes(16)),'','no');
 });
+function djc_wp_failure(\Throwable $failure,string $phase,string $nativeCode=''):array {
+    $reasons=['CMS_BROWSER_POST_REFUSED','CMS_TICKET_REFUSED','CMS_LOGIN_TARGET_REFUSED','CMS_ACCOUNT_REFUSED','CMS_NATIVE_LOGIN_REFUSED','CMS_STORE_UNAVAILABLE','CMS_REQUEST_REFUSED','CMS_PREFETCH_REFUSED','CMS_TLS_OR_INSTALLATION_UNQUALIFIED','CMS_ORIGIN_REFUSED','CMS_INSTANCE_UNQUALIFIED'];
+    $reason=$failure instanceof \DJCatalogSSO\Refused && in_array($failure->getMessage(),$reasons,true)?$failure->getMessage():'CMS_UNCLASSIFIED_FAILURE';
+    $phases=['configuration','issue','bootstrap','browser_post','ticket','native_login','redirect'];
+    $codes=['invalid_username','incorrect_password','authentication_failed','invalid_email','rsf_backend_password','djc_account_mismatch','empty_username','empty_password'];
+    return ['format'=>\DJCatalogSSO\Protocol::FORMAT,'error'=>'CMS_SSO_REFUSED','phase'=>in_array($phase,$phases,true)?$phase:'unclassified','reason'=>$reason,'native_error_code'=>in_array($nativeCode,$codes,true)?$nativeCode:'unclassified'];
+}
 // Passive diagnostic for this connector's requests: never change redirects.
 function djc_wp_redirect_source(array $trace):string {
     foreach ($trace as $frame) {
@@ -93,9 +100,11 @@ add_action('init',function():void {
 add_action('login_init',function():void {
     $action=$_GET['djc_sso']??'';
     if (!in_array($action,['issue','redeem'],true)) return;
+    $phase='configuration';$nativeCode='';
     try {
         $p=djc_wp_protocol();$method=$_SERVER['REQUEST_METHOD']??'GET';
         if ($action==='issue') {
+            $phase='issue';
             if ($method!=='POST' || ($_SERVER['HTTP_X_DJ_CATALOG_SSO']??'')!=='1' || !str_starts_with(strtolower($_SERVER['CONTENT_TYPE']??''),'application/json')) throw new \DJCatalogSSO\Refused('CMS_REQUEST_REFUSED');
             if (!empty($_SERVER['HTTP_ORIGIN']) && $_SERVER['HTTP_ORIGIN']!==\DJCatalogSSO\Protocol::origin(site_url('/'))) throw new \DJCatalogSSO\Refused('CMS_ORIGIN_REFUSED');
             $data=\DJCatalogSSO\Protocol::input((string)file_get_contents('php://input',false,null,0,16385));$p->checkIssue($data);
@@ -108,6 +117,7 @@ add_action('login_init',function():void {
             djc_wp_json($result);
         }
         if ($method==='GET') {
+            $phase='bootstrap';
             if (str_contains(strtolower($_SERVER['HTTP_SEC_PURPOSE']??$_SERVER['HTTP_PURPOSE']??''),'prefetch')) throw new \DJCatalogSSO\Refused('CMS_PREFETCH_REFUSED');
             $nonce=\DJCatalogSSO\Protocol::random();$script=\DJCatalogSSO\Protocol::random();
             $base=\DJCatalogSSO\Protocol::baseEntry(djc_wp_entry(),$_SERVER['QUERY_STRING']??'');
@@ -116,13 +126,13 @@ add_action('login_init',function():void {
             echo \DJCatalogSSO\Protocol::bootstrap(\DJCatalogSSO\Protocol::withAction($base,'redeem'),$nonce,$script,djc_wp_landing());exit;
         }
         if ($method!=='POST') throw new \DJCatalogSSO\Refused('CMS_BROWSER_POST_REFUSED');
-        $p->checkPost((string)($_SERVER['HTTP_ORIGIN']??''),(string)($_COOKIE[$p->cookieName()]??''),(string)($_POST['djc_nonce']??''));
+        $phase='browser_post';$p->checkPost((string)($_SERVER['HTTP_ORIGIN']??''),(string)($_COOKIE[$p->cookieName()]??''),(string)($_POST['djc_nonce']??''));
         // Native login hooks receive the same bounded destination as the
         // ordinary WordPress form. Do not override any hook or MFA decision.
         $landing=djc_wp_landing();
         if (isset($_POST['redirect_to']) && (!is_string($_POST['redirect_to']) || !hash_equals($landing,$_POST['redirect_to']))) throw new \DJCatalogSSO\Refused('CMS_LOGIN_TARGET_REFUSED');
         $_POST['redirect_to']=$landing;$_REQUEST['redirect_to']=$landing;
-        $uid=$p->redeem((string)($_POST['djc_ticket']??''),'djc_wp_version',time());$user=get_user_by('id',$uid);
+        $phase='ticket';$uid=$p->redeem((string)($_POST['djc_ticket']??''),'djc_wp_version',time());$user=get_user_by('id',$uid);
         if (!$user || !user_can($user,'read')) throw new \DJCatalogSSO\Refused('CMS_ACCOUNT_REFUSED');
         $primary=static function($current,$login,$password) use ($user) {
             if (is_wp_error($current)) return $current;
@@ -131,11 +141,12 @@ add_action('login_init',function():void {
         };
         $bound=static fn($candidate)=>is_wp_error($candidate)?$candidate:(($candidate instanceof WP_User && (int)$candidate->ID===$uid)?$candidate:new WP_Error('djc_account_mismatch','SSO account mismatch.'));
         add_filter('authenticate',$primary,-1000,3);add_filter('authenticate',$bound,PHP_INT_MAX,1);
+        $phase='native_login';
         try { $logged=wp_signon(['user_login'=>$user->user_login,'user_password'=>'DJC_ONE_TIME_PRIMARY','remember'=>false],true); }
         finally { remove_filter('authenticate',$primary,-1000);remove_filter('authenticate',$bound,PHP_INT_MAX); }
-        if (is_wp_error($logged)) throw new \DJCatalogSSO\Refused('CMS_NATIVE_LOGIN_REFUSED');
+        if (is_wp_error($logged)) {$nativeCode=$logged->get_error_code();throw new \DJCatalogSSO\Refused('CMS_NATIVE_LOGIN_REFUSED');}
         wp_set_current_user((int)$logged->ID);
         // wp_signon retains normal authenticate/wp_login hooks, including Two-Factor UI.
-        \DJCatalogSSO\Protocol::headers();wp_safe_redirect($landing,303);exit;
-    } catch (\Throwable) { djc_wp_json(['format'=>\DJCatalogSSO\Protocol::FORMAT,'error'=>'CMS_SSO_REFUSED'],403); }
+        $phase='redirect';\DJCatalogSSO\Protocol::headers();wp_safe_redirect($landing,303);exit;
+    } catch (\Throwable $failure) { djc_wp_json(djc_wp_failure($failure,$phase,$nativeCode),403); }
 },PHP_INT_MAX);
