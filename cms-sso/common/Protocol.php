@@ -23,7 +23,7 @@ final class Protocol {
     public static function random(): string { return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='); }
     public static function validToken(string $value): bool { return (bool) preg_match('/^[A-Za-z0-9_-]{43}$/D', $value); }
     public function capabilities(string $cms, string $entry): array {
-        return ['format'=>self::FORMAT,'connector_version'=>'0.1.2','cms'=>$cms,'instance_id'=>$this->instance,'audience'=>$this->audience,
+        return ['format'=>self::FORMAT,'connector_version'=>'0.1.3','cms'=>$cms,'instance_id'=>$this->instance,'audience'=>$this->audience,
             'entry'=>$entry,'ttl'=>self::TTL,'mfa'=>'native','password_storage'=>false];
     }
     public function permitIssue(string $client, string $username, int $now): bool {
@@ -90,16 +90,25 @@ final class Protocol {
     public static function withAction(string $base, string $action): string {
         return $base.(str_contains($base,'?')?'&':'?').'djc_sso='.rawurlencode($action);
     }
-    public static function bootstrap(string $action, string $nonce, string $scriptNonce): string {
+    public static function bootstrap(string $action, string $nonce, string $scriptNonce, ?string $redirectTo=null): string {
         $e=static fn($s)=>htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        $redirectField='';
+        if ($redirectTo!==null) {
+            if (self::origin($redirectTo)!==self::origin($action) || preg_match('/[\x00-\x20\x7f]/',$redirectTo) || isset(parse_url($redirectTo)['fragment'])) throw new Refused('CMS_LOGIN_TARGET_REFUSED');
+            $redirectField='<input type="hidden" name="redirect_to" value="'.$e($redirectTo).'">';
+        }
         return '<!doctype html><meta charset="utf-8"><title>Logowanie z Katalogu</title><p>Otwieranie sesji…</p>'.
-            '<form id="djc" method="post" action="'.$e($action).'"><input type="hidden" name="djc_ticket"><input type="hidden" name="djc_nonce" value="'.$e($nonce).'"></form>'.
+            '<form id="djc" method="post" action="'.$e($action).'"><input type="hidden" name="djc_ticket"><input type="hidden" name="djc_nonce" value="'.$e($nonce).'">'.$redirectField.'</form>'.
             '<script nonce="'.$e($scriptNonce).'">const m=/^#djc_ticket=([A-Za-z0-9_-]{43})$/.exec(location.hash);history.replaceState(null,"",location.pathname+location.search);if(m){const f=document.getElementById("djc");f.elements.djc_ticket.value=m[1];f.submit();}else{document.querySelector("p").textContent="Wejście wygasło lub jest nieprawidłowe.";}</script>';
     }
+    public static function headerValues(string $nonce=''): array {
+        return ['Cache-Control'=>'no-store, private','Pragma'=>'no-cache',
+            'Referrer-Policy'=>$nonce!==''?'strict-origin':'no-referrer',
+            'X-Content-Type-Options'=>'nosniff','X-Frame-Options'=>'DENY',
+            'Content-Security-Policy'=>"default-src 'none'; script-src 'nonce-".$nonce."'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"];
+    }
     public static function headers(string $nonce=''): void {
-        header('Cache-Control: no-store, private');header('Pragma: no-cache');header('Referrer-Policy: '.($nonce!==''?'strict-origin':'no-referrer'));
-        header('X-Content-Type-Options: nosniff');header('X-Frame-Options: DENY');
-        header("Content-Security-Policy: default-src 'none'; script-src 'nonce-".$nonce."'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+        foreach (self::headerValues($nonce) as $name=>$value) header($name.': '.$value);
     }
     public static function input(string $raw): array {
         if (strlen($raw)>16384) throw new Refused('CMS_REQUEST_LIMIT');

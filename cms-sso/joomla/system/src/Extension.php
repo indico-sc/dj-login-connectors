@@ -14,12 +14,23 @@ use Joomla\Event\SubscriberInterface;
 final class Extension extends CMSPlugin implements SubscriberInterface {
     use DatabaseAwareTrait;
     public static function getSubscribedEvents():array { return ['onBeforeRender'=>'handle']; }
+    private function responseHeaders(string $type,int $status=200,string $nonce=''):void {
+        // Keep PHP headers and Joomla's queued response consistent, including
+        // hosts which flush the framework queue from an output-buffer callback.
+        $app=$this->getApplication();
+        foreach (Protocol::headerValues($nonce) as $name=>$value) $app->setHeader($name,$value,true);
+        $app->setHeader('Content-Type',$type.'; charset=utf-8',true);
+        $app->setHeader('Status',(string)$status,true);
+        $app->sendHeaders();
+        Protocol::headers($nonce);header('Content-Type: '.$type.'; charset=utf-8');http_response_code($status);
+    }
     private function json(array $data,int $status=200):never {
-        Protocol::headers();header('Content-Type: application/json; charset=utf-8');http_response_code($status);echo json_encode($data,JSON_THROW_ON_ERROR);$this->getApplication()->close();
+        $this->responseHeaders('application/json',$status);echo json_encode($data,JSON_THROW_ON_ERROR);$this->getApplication()->close();
     }
     public function handle():void {
         $app=$this->getApplication();$action=$app->input->getCmd('djc_sso','');
         if (!$app->isClient('administrator') || !in_array($action,['capabilities','issue','redeem'],true)) return;
+        $phase='configuration';
         try {
             if (Uri::getInstance()->getScheme()!=='https') throw new Refused('CMS_TLS_REQUIRED');
             $p=Context::protocol($this->getDatabase(),$this->params);$root=rtrim((string)$this->params->get('canonical_root',''),'/').'/';$entry=$root.'administrator/index.php';
@@ -31,7 +42,7 @@ final class Extension extends CMSPlugin implements SubscriberInterface {
                 if (!empty($_SERVER['HTTP_ORIGIN']) && $_SERVER['HTTP_ORIGIN']!==Protocol::origin($root)) throw new Refused('CMS_ORIGIN_REFUSED');
                 $data=Protocol::input((string)file_get_contents('php://input',false,null,0,16385));$p->checkIssue($data);
                 if (!$p->permitIssue((string)($_SERVER['REMOTE_ADDR']??''),$data['username'],time())) { header('Retry-After: 60');$this->json(['error'=>'CMS_RATE_LIMITED'],429); }
-                $credentials=['username'=>$data['username'],'password'=>$data['password']];$auth=Authentication::getInstance();
+                $phase='primary_authentication';$credentials=['username'=>$data['username'],'password'=>$data['password']];$auth=Authentication::getInstance();
                 $response=$auth->authenticate($credentials,['action'=>'core.login.admin','silent'=>false]);$credentials=[];$data['password']='';
                 if ($response->status!==Authentication::STATUS_SUCCESS) $this->json(['error'=>'CMS_AUTHENTICATION_REFUSED'],401);
                 $uid=(int)UserHelper::getUserId($response->username);$version=Context::version($uid);
@@ -44,14 +55,14 @@ final class Extension extends CMSPlugin implements SubscriberInterface {
             $base=Protocol::baseEntry($entry,$_SERVER['QUERY_STRING']??'');
             if ($method==='GET') {
                 if (str_contains(strtolower($_SERVER['HTTP_SEC_PURPOSE']??$_SERVER['HTTP_PURPOSE']??''),'prefetch')) throw new Refused('CMS_PREFETCH_REFUSED');
-                $nonce=Protocol::random();$script=Protocol::random();setcookie($p->cookieName(),$nonce,['expires'=>time()+90,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);Protocol::headers($script);header('Content-Type: text/html; charset=utf-8');echo Protocol::bootstrap(Protocol::withAction($base,'redeem'),$nonce,$script);$app->close();
+                $nonce=Protocol::random();$script=Protocol::random();setcookie($p->cookieName(),$nonce,['expires'=>time()+90,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);$this->responseHeaders('text/html',200,$script);echo Protocol::bootstrap(Protocol::withAction($base,'redeem'),$nonce,$script);$app->close();
             }
             if ($method!=='POST') throw new Refused('CMS_BROWSER_POST_REFUSED');
             $p->checkPost((string)($_SERVER['HTTP_ORIGIN']??''),(string)($_COOKIE[$p->cookieName()]??''),(string)($_POST['djc_nonce']??''));
             // Authentication plugin consumes the ticket. Normal user/MFA events remain active.
-            $ok=$app->login(['username'=>'DJC_ONE_TIME_PRIMARY','password'=>'DJC_ONE_TIME_PRIMARY','djc_ticket'=>(string)($_POST['djc_ticket']??'')],['action'=>'core.login.admin','remember'=>false,'silent'=>false]);
+            $phase='native_login';$ok=$app->login(['username'=>'DJC_ONE_TIME_PRIMARY','password'=>'DJC_ONE_TIME_PRIMARY','djc_ticket'=>(string)($_POST['djc_ticket']??'')],['action'=>'core.login.admin','remember'=>false,'silent'=>false]);
             if ($ok!==true) throw new Refused('CMS_NATIVE_LOGIN_REFUSED');
-            Protocol::headers();$app->redirect($base,303);$app->close();
-        } catch (\Throwable) { $this->json(['format'=>Protocol::FORMAT,'error'=>'CMS_SSO_REFUSED'],403); }
+            $phase='redirect';Protocol::headers();$app->redirect($base,303);$app->close();
+        } catch (\Throwable) { $code=match($phase){'native_login'=>'CMS_NATIVE_LOGIN_UNCONFIRMED','redirect'=>'CMS_REDIRECT_UNCONFIRMED',default=>'CMS_SSO_REFUSED'};$this->json(['format'=>Protocol::FORMAT,'error'=>$code],403); }
     }
 }

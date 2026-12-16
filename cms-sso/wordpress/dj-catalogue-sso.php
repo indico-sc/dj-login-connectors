@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DJ Catalogue — One-time Login
  * Description: One-use entry for existing accounts through the private DJ Catalogue client.
- * Version: 0.1.2
+ * Version: 0.1.3
  * Requires PHP: 8.1
  * License: GPL-2.0-or-later
  */
@@ -47,6 +47,12 @@ function djc_wp_entry():string {
     $entry=explode('?',explode('#',wp_login_url(),2)[0],2)[0];
     if (\DJCatalogSSO\Protocol::origin($entry)!==\DJCatalogSSO\Protocol::origin(site_url('/'))) throw new \DJCatalogSSO\Refused('CMS_LOGIN_ORIGIN_REFUSED');
     return $entry;
+}
+function djc_wp_landing():string {
+    $landing=\DJCatalogSSO\Protocol::baseEntry(admin_url(),$_SERVER['QUERY_STRING']??'');
+    $root=site_url('/');
+    if (\DJCatalogSSO\Protocol::origin($landing)!==\DJCatalogSSO\Protocol::origin($root) || parse_url($landing,PHP_URL_PATH)!==rtrim((string)parse_url($root,PHP_URL_PATH),'/').'/wp-admin/') throw new \DJCatalogSSO\Refused('CMS_LOGIN_TARGET_REFUSED');
+    return $landing;
 }
 function djc_wp_version(int $id):string {
     $u=get_user_by('id',$id);
@@ -93,10 +99,15 @@ add_action('login_init',function():void {
             $base=\DJCatalogSSO\Protocol::baseEntry(djc_wp_entry(),$_SERVER['QUERY_STRING']??'');
             setcookie($p->cookieName(),$nonce,['expires'=>time()+90,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);
             \DJCatalogSSO\Protocol::headers($script);header('Content-Type: text/html; charset=utf-8');
-            echo \DJCatalogSSO\Protocol::bootstrap(\DJCatalogSSO\Protocol::withAction($base,'redeem'),$nonce,$script);exit;
+            echo \DJCatalogSSO\Protocol::bootstrap(\DJCatalogSSO\Protocol::withAction($base,'redeem'),$nonce,$script,djc_wp_landing());exit;
         }
         if ($method!=='POST') throw new \DJCatalogSSO\Refused('CMS_BROWSER_POST_REFUSED');
         $p->checkPost((string)($_SERVER['HTTP_ORIGIN']??''),(string)($_COOKIE[$p->cookieName()]??''),(string)($_POST['djc_nonce']??''));
+        // Native login hooks receive the same bounded destination as the
+        // ordinary WordPress form. Do not override any hook or MFA decision.
+        $landing=djc_wp_landing();
+        if (isset($_POST['redirect_to']) && (!is_string($_POST['redirect_to']) || !hash_equals($landing,$_POST['redirect_to']))) throw new \DJCatalogSSO\Refused('CMS_LOGIN_TARGET_REFUSED');
+        $_POST['redirect_to']=$landing;$_REQUEST['redirect_to']=$landing;
         $uid=$p->redeem((string)($_POST['djc_ticket']??''),'djc_wp_version',time());$user=get_user_by('id',$uid);
         if (!$user || !user_can($user,'read')) throw new \DJCatalogSSO\Refused('CMS_ACCOUNT_REFUSED');
         $primary=static function($current,$login,$password) use ($user) {
@@ -111,7 +122,6 @@ add_action('login_init',function():void {
         if (is_wp_error($logged)) throw new \DJCatalogSSO\Refused('CMS_NATIVE_LOGIN_REFUSED');
         wp_set_current_user((int)$logged->ID);
         // wp_signon retains normal authenticate/wp_login hooks, including Two-Factor UI.
-        $landing=\DJCatalogSSO\Protocol::baseEntry(admin_url(),$_SERVER['QUERY_STRING']??'');
         \DJCatalogSSO\Protocol::headers();wp_safe_redirect($landing,303);exit;
     } catch (\Throwable) { djc_wp_json(['format'=>\DJCatalogSSO\Protocol::FORMAT,'error'=>'CMS_SSO_REFUSED'],403); }
 },PHP_INT_MAX);

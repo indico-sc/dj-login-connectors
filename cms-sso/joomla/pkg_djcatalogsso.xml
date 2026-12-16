@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <extension type="package" method="upgrade">
- <name>DJ Catalogue — One-time SSO</name><author>DJ-Extensions</author><version>0.1.2</version><packagename>djcatalogsso</packagename><description>One-time browser entry for existing accounts. No password storage; native authorization/MFA.</description>
+ <name>DJ Catalogue — One-time SSO</name><author>DJ-Extensions</author><version>0.1.3</version><packagename>djcatalogsso</packagename><description>One-time browser entry for existing accounts. No password storage; native authorization/MFA.</description>
  <scriptfile>script.php</scriptfile>
  <files><file type="plugin" id="djcatalogsso" group="system">plg_system_djcatalogsso.zip</file><file type="plugin" id="djcatalogsso" group="authentication">plg_authentication_djcatalogsso.zip</file></files>
 </extension>
