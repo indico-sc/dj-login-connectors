@@ -18,6 +18,9 @@ final class Extension extends CMSPlugin implements SubscriberInterface {
         // Keep PHP headers and Joomla's queued response consistent, including
         // hosts which flush the framework queue from an output-buffer callback.
         $app=$this->getApplication();
+        // Response plugins may derive Content-Type from the native Document.
+        $app->mimeType=$type;
+        $app->getDocument()->setMimeEncoding($type);
         foreach (Protocol::headerValues($nonce) as $name=>$value) $app->setHeader($name,$value,true);
         $app->setHeader('Content-Type',$type.'; charset=utf-8',true);
         $app->setHeader('Status',(string)$status,true);
@@ -63,6 +66,6 @@ final class Extension extends CMSPlugin implements SubscriberInterface {
             $phase='native_login';$ok=$app->login(['username'=>'DJC_ONE_TIME_PRIMARY','password'=>'DJC_ONE_TIME_PRIMARY','djc_ticket'=>(string)($_POST['djc_ticket']??'')],['action'=>'core.login.admin','remember'=>false,'silent'=>false]);
             if ($ok!==true) throw new Refused('CMS_NATIVE_LOGIN_REFUSED');
             $phase='redirect';Protocol::headers();$app->redirect($base,303);$app->close();
-        } catch (\Throwable) { $code=match($phase){'native_login'=>'CMS_NATIVE_LOGIN_UNCONFIRMED','redirect'=>'CMS_REDIRECT_UNCONFIRMED',default=>'CMS_SSO_REFUSED'};$this->json(['format'=>Protocol::FORMAT,'error'=>$code],403); }
+        } catch (\Throwable $failure) { $code=match($phase){'native_login'=>'CMS_NATIVE_LOGIN_UNCONFIRMED','redirect'=>match(true){$failure instanceof \TypeError=>'CMS_REDIRECT_TYPE_UNCONFIRMED',$failure instanceof \InvalidArgumentException=>'CMS_REDIRECT_ARGUMENT_UNCONFIRMED',$failure instanceof \RuntimeException=>'CMS_REDIRECT_RUNTIME_UNCONFIRMED',default=>'CMS_REDIRECT_UNCONFIRMED'},default=>'CMS_SSO_REFUSED'};$this->json(['format'=>Protocol::FORMAT,'error'=>$code],403); }
     }
 }
