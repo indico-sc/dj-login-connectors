@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DJ Catalogue — One-time Login
  * Description: One-use entry for existing accounts through the private DJ Catalogue client.
- * Version: 0.1.5
+ * Version: 0.1.6
  * Requires PHP: 8.1
  * License: GPL-2.0-or-later
  */
@@ -69,6 +69,20 @@ register_activation_hook(__FILE__,function():void {
     (new DJCWordPressStore($wpdb))->install();
     add_option('dj_catalog_sso_instance',bin2hex(random_bytes(16)),'','no');
 });
+// Passive diagnostic for this connector's requests: never change redirects.
+function djc_wp_redirect_source(array $trace):string {
+    foreach ($trace as $frame) {
+        $function=$frame['function']??'';$class=$frame['class']??'';
+        if (is_string($function) && preg_match('/^wpum_[A-Za-z0-9_]{1,120}$/D',$function)) return $function;
+        if (is_string($class) && preg_match('/^(?:RSFirewall_|WPUM_)[A-Za-z0-9_]{1,120}$/D',$class) && is_string($function) && preg_match('/^[A-Za-z0-9_]{1,100}$/D',$function)) return $class.'::'.$function;
+    }
+    foreach ($trace as $frame) if (($frame['function']??'')==='wp_signon') return 'native_login_hook';
+    return 'unclassified';
+}
+add_filter('wp_redirect',static function($location,$status) {
+    if (in_array($_GET['djc_sso']??'',['issue','redeem'],true) && !headers_sent()) header('X-DJ-SSO-Redirect-Source: '.djc_wp_redirect_source(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS,16)));
+    return $location;
+},PHP_INT_MIN,2);
 // Metadata only, including discovery from a saved /wp-admin/ entry.
 add_action('init',function():void {
     if (($_GET['djc_sso']??'')!=='capabilities') return;

@@ -13,11 +13,36 @@ use Joomla\Database\DatabaseAwareTrait;
 use Joomla\Event\SubscriberInterface;
 final class Extension extends CMSPlugin implements SubscriberInterface {
     use DatabaseAwareTrait;
-    public static function getSubscribedEvents():array { return ['onBeforeRender'=>'handle']; }
+    private ?int $responseBuffer=null;
+    public static function getSubscribedEvents():array { return ['onAfterInitialise'=>['captureResponse',PHP_INT_MAX],'onBeforeRender'=>'handle']; }
+    public function captureResponse():void {
+        $app=$this->getApplication();
+        if (!$app->isClient('administrator') || !in_array($app->input->getCmd('djc_sso',''),['capabilities','issue','redeem'],true) || headers_sent()) return;
+        ob_start(null,32768);$this->responseBuffer=ob_get_level();
+    }
+    private function responseContextSafe():bool {
+        if (http_response_code()>=300) return false;
+        foreach ($this->getApplication()->getHeaders() as $header) if (strtolower($header['name'])==='status' && (int)$header['value']>=300) return false;
+        if ($this->responseBuffer===null) return true;
+        // Never unwind another plugin's buffer or discard a rendered gate/error.
+        if (ob_get_level()!==$this->responseBuffer || headers_sent()) return false;
+        $body=ob_get_contents();
+        return is_string($body) && preg_match('/^(?:[\x09\x0a\x0d\x20]|\xef\xbb\xbf)*$/D',$body)===1;
+    }
+    private static function canContinue(\Throwable $failure,string $phase,object $identity):bool {
+        return $phase==='redirect' && $failure instanceof \TypeError && self::failureDiagnostic($failure)['function']==='Joomla\\Plugin\\System\\Debug\\DataCollector\\QueryCollector::__construct' && (int)($identity->id??0)>0 && !$identity->guest && !$identity->block && !$identity->requireReset && $identity->authorise('core.login.admin');
+    }
+    private static function continuation(string $entry,string $root):string {
+        $u=parse_url($entry);$r=parse_url($root);
+        if (Protocol::origin($entry)!==Protocol::origin($root) || ($u['path']??'')!==rtrim($r['path']??'','/').'/administrator/index.php' || isset($u['fragment']) || preg_match('/[\x00-\x20\x7f]/',$entry)) throw new Refused('CMS_CONTINUATION_TARGET_REFUSED');
+        $safe=htmlspecialchars($entry,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        return '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url='.$safe.'"><title>Otwieranie panelu</title><p>Logowanie przyjęte. Otwieranie właściwego panelu…</p><p><a href="'.$safe.'">Kontynuuj do panelu</a></p>';
+    }
     private function responseHeaders(string $type,int $status=200,string $nonce=''):void {
         // Keep PHP headers and Joomla's queued response consistent, including
         // hosts which flush the framework queue from an output-buffer callback.
         $app=$this->getApplication();
+        if ($this->responseBuffer!==null && $this->responseContextSafe()) ob_clean();
         // Response plugins may derive Content-Type from the native Document.
         $app->mimeType=$type;
         $app->getDocument()->setMimeEncoding($type);
@@ -42,13 +67,14 @@ final class Extension extends CMSPlugin implements SubscriberInterface {
         if (isset($data['cms']) && $data['cms']==='joomla') {
             $phpJson=false;
             foreach (headers_list() as $header) if (str_starts_with(strtolower($header),'content-type: application/json')) $phpJson=true;
-            $data['response_diagnostic']=['implementation'=>'joomla-0.1.5','php_json_header'=>$phpJson,'document_json_mime'=>$this->getApplication()->getDocument()->getMimeEncoding()==='application/json','headers_already_sent'=>headers_sent()];
+            $data['response_diagnostic']=['implementation'=>'joomla-0.1.6','php_json_header'=>$phpJson,'document_json_mime'=>$this->getApplication()->getDocument()->getMimeEncoding()==='application/json','headers_already_sent'=>headers_sent(),'response_buffer_started'=>$this->responseBuffer!==null];
         }
         echo json_encode($data,JSON_THROW_ON_ERROR);$this->getApplication()->close();
     }
     public function handle():void {
         $app=$this->getApplication();$action=$app->input->getCmd('djc_sso','');
         if (!$app->isClient('administrator') || !in_array($action,['capabilities','issue','redeem'],true)) return;
+        if (!$this->responseContextSafe()) return;
         $phase='configuration';
         try {
             if (Uri::getInstance()->getScheme()!=='https') throw new Refused('CMS_TLS_REQUIRED');
@@ -82,6 +108,17 @@ final class Extension extends CMSPlugin implements SubscriberInterface {
             $phase='native_login';$ok=$app->login(['username'=>'DJC_ONE_TIME_PRIMARY','password'=>'DJC_ONE_TIME_PRIMARY','djc_ticket'=>(string)($_POST['djc_ticket']??'')],['action'=>'core.login.admin','remember'=>false,'silent'=>false]);
             if ($ok!==true) throw new Refused('CMS_NATIVE_LOGIN_REFUSED');
             $phase='redirect';Protocol::headers();$app->redirect($base,303);$app->close();
-        } catch (\Throwable $failure) { $code=match($phase){'native_login'=>'CMS_NATIVE_LOGIN_UNCONFIRMED','redirect'=>match(true){$failure instanceof \TypeError=>'CMS_REDIRECT_TYPE_UNCONFIRMED',$failure instanceof \InvalidArgumentException=>'CMS_REDIRECT_ARGUMENT_UNCONFIRMED',$failure instanceof \RuntimeException=>'CMS_REDIRECT_RUNTIME_UNCONFIRMED',default=>'CMS_REDIRECT_UNCONFIRMED'},default=>'CMS_SSO_REFUSED'};$this->json(['format'=>Protocol::FORMAT,'error'=>$code,'diagnostic'=>self::failureDiagnostic($failure)],403); }
+        } catch (\Throwable $failure) {
+            $diagnostic=self::failureDiagnostic($failure);
+            // Recover only navigation after successful native authentication and
+            // this observed profiler failure. Do not retry login or any callback.
+            // The exact protected GET still enforces the CMS's session and MFA.
+            $identity=$app->getIdentity();
+            if ($identity && self::canContinue($failure,$phase,$identity)) {
+                $html=self::continuation($base,$root);
+                if (!headers_sent()) $this->responseHeaders('text/html',200);
+                echo $html;$app->close();
+            }
+            $code=match($phase){'native_login'=>'CMS_NATIVE_LOGIN_UNCONFIRMED','redirect'=>match(true){$failure instanceof \TypeError=>'CMS_REDIRECT_TYPE_UNCONFIRMED',$failure instanceof \InvalidArgumentException=>'CMS_REDIRECT_ARGUMENT_UNCONFIRMED',$failure instanceof \RuntimeException=>'CMS_REDIRECT_RUNTIME_UNCONFIRMED',default=>'CMS_REDIRECT_UNCONFIRMED'},default=>'CMS_SSO_REFUSED'};$this->json(['format'=>Protocol::FORMAT,'error'=>$code,'diagnostic'=>self::failureDiagnostic($failure)],403); }
     }
 }

@@ -23,7 +23,7 @@ final class Protocol {
     public static function random(): string { return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='); }
     public static function validToken(string $value): bool { return (bool) preg_match('/^[A-Za-z0-9_-]{43}$/D', $value); }
     public function capabilities(string $cms, string $entry): array {
-        return ['format'=>self::FORMAT,'connector_version'=>'0.1.5','cms'=>$cms,'instance_id'=>$this->instance,'audience'=>$this->audience,
+        return ['format'=>self::FORMAT,'connector_version'=>'0.1.6','cms'=>$cms,'instance_id'=>$this->instance,'audience'=>$this->audience,
             'entry'=>$entry,'ttl'=>self::TTL,'mfa'=>'native','password_storage'=>false];
     }
     public function permitIssue(string $client, string $username, int $now): bool {
