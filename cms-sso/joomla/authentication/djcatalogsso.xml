@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="authentication" method="upgrade">
+ <name>DJ Catalogue — Ticket Authentication</name><author>DJ-Extensions</author><version>0.1.0</version><description>One-use primary ticket authentication; native user authorization and MFA events remain active.</description>
+ <namespace path="src">DJ\Plugin\Authentication\Catalogsso</namespace>
+ <files><folder plugin="djcatalogsso">services</folder><folder>src</folder></files>
+</extension>
