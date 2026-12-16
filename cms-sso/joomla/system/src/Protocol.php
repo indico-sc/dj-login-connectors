@@ -23,7 +23,7 @@ final class Protocol {
     public static function random(): string { return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='); }
     public static function validToken(string $value): bool { return (bool) preg_match('/^[A-Za-z0-9_-]{43}$/D', $value); }
     public function capabilities(string $cms, string $entry): array {
-        return ['format'=>self::FORMAT,'connector_version'=>'0.1.1','cms'=>$cms,'instance_id'=>$this->instance,'audience'=>$this->audience,
+        return ['format'=>self::FORMAT,'connector_version'=>'0.1.2','cms'=>$cms,'instance_id'=>$this->instance,'audience'=>$this->audience,
             'entry'=>$entry,'ttl'=>self::TTL,'mfa'=>'native','password_storage'=>false];
     }
     public function permitIssue(string $client, string $username, int $now): bool {
@@ -94,12 +94,12 @@ final class Protocol {
         $e=static fn($s)=>htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
         return '<!doctype html><meta charset="utf-8"><title>Logowanie z Katalogu</title><p>Otwieranie sesji…</p>'.
             '<form id="djc" method="post" action="'.$e($action).'"><input type="hidden" name="djc_ticket"><input type="hidden" name="djc_nonce" value="'.$e($nonce).'"></form>'.
-            '<script nonce="'.$e($scriptNonce).'">const m=/^#djc_ticket=([A-Za-z0-9_-]{43})$/.exec(location.hash);history.replaceState(null,"",location.pathname+location.search);if(m){const f=document.getElementById("djc"),target=new URL(f.action);target.searchParams.delete("djc_sso");f.elements.djc_ticket.value=m[1];const body=new FormData(f);f.elements.djc_ticket.value="";fetch(f.action,{method:"POST",mode:"cors",credentials:"same-origin",referrerPolicy:"no-referrer",redirect:"manual",body}).then(r=>{if(r.type==="opaqueredirect"||r.ok){location.replace(target.href);}else{document.querySelector("p").textContent="Nie potwierdzono logowania. Nie ponawiaj tego wejścia.";}}).catch(()=>{document.querySelector("p").textContent="Nie potwierdzono logowania. Sprawdź stan sesji.";});}else{document.querySelector("p").textContent="Wejście wygasło lub jest nieprawidłowe.";}</script>';
+            '<script nonce="'.$e($scriptNonce).'">const m=/^#djc_ticket=([A-Za-z0-9_-]{43})$/.exec(location.hash);history.replaceState(null,"",location.pathname+location.search);if(m){const f=document.getElementById("djc");f.elements.djc_ticket.value=m[1];f.submit();}else{document.querySelector("p").textContent="Wejście wygasło lub jest nieprawidłowe.";}</script>';
     }
     public static function headers(string $nonce=''): void {
-        header('Cache-Control: no-store, private');header('Pragma: no-cache');header('Referrer-Policy: no-referrer');
+        header('Cache-Control: no-store, private');header('Pragma: no-cache');header('Referrer-Policy: '.($nonce!==''?'strict-origin':'no-referrer'));
         header('X-Content-Type-Options: nosniff');header('X-Frame-Options: DENY');
-        header("Content-Security-Policy: default-src 'none'; script-src 'nonce-".$nonce."'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+        header("Content-Security-Policy: default-src 'none'; script-src 'nonce-".$nonce."'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     }
     public static function input(string $raw): array {
         if (strlen($raw)>16384) throw new Refused('CMS_REQUEST_LIMIT');

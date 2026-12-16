@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DJ Catalogue — One-time Login
  * Description: One-use entry for existing accounts through the private DJ Catalogue client.
- * Version: 0.1.1
+ * Version: 0.1.2
  * Requires PHP: 8.1
  * License: GPL-2.0-or-later
  */

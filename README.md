@@ -10,7 +10,7 @@ Each CMS installation needs its connector. Existing accounts, native authorizati
 
 - pkg_djcatalogsso-joomla.zip: Joomla 5/6 and PHP 8.1+.
 - dj-catalogue-sso-wordpress.zip: single-site WordPress and PHP 8.1+.
-- dj-login-connectors-v0.1.1-rc.1.zip: both packages, BUILD.json and install-cli.php.
+- dj-login-connectors-v0.1.2-rc.1.zip: both packages, BUILD.json and install-cli.php.
 
 Use the normal CMS installer, or the CLI bundle from private staging outside the site's document root. Verify SHA-256 first. Example: `php install-cli.php --cms=joomla --root=/srv/www/site --url=https://cms.example.test/project/ --check-only`. After verification, use the same command without --check-only. The installer never accepts credentials and cannot run as a web endpoint. Keep its private staging until authorized acceptance and cleanup.
 
