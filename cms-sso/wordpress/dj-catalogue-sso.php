@@ -2,7 +2,7 @@
 /**
  * Plugin Name: DJ Catalogue — One-time Login
  * Description: One-use entry for existing accounts through the private DJ Catalogue client.
- * Version: 0.1.7
+ * Version: 0.1.8
  * Requires PHP: 8.1
  * License: GPL-2.0-or-later
  */
@@ -73,9 +73,40 @@ function djc_wp_failure(\Throwable $failure,string $phase,string $nativeCode='')
     $reasons=['CMS_BROWSER_POST_REFUSED','CMS_TICKET_REFUSED','CMS_LOGIN_TARGET_REFUSED','CMS_ACCOUNT_REFUSED','CMS_NATIVE_LOGIN_REFUSED','CMS_STORE_UNAVAILABLE','CMS_REQUEST_REFUSED','CMS_PREFETCH_REFUSED','CMS_TLS_OR_INSTALLATION_UNQUALIFIED','CMS_ORIGIN_REFUSED','CMS_INSTANCE_UNQUALIFIED'];
     $reason=$failure instanceof \DJCatalogSSO\Refused && in_array($failure->getMessage(),$reasons,true)?$failure->getMessage():'CMS_UNCLASSIFIED_FAILURE';
     $phases=['configuration','issue','bootstrap','browser_post','ticket','native_login','redirect'];
-    $codes=['invalid_username','incorrect_password','authentication_failed','invalid_email','rsf_backend_password','djc_account_mismatch','empty_username','empty_password'];
+    $codes=['invalid_username','incorrect_password','authentication_failed','invalid_email','rsf_backend_password','djc_account_mismatch','empty_username','empty_password','djc_rehash_profile_unqualified','djc_verifier_order_unqualified'];
     return ['format'=>\DJCatalogSSO\Protocol::FORMAT,'error'=>'CMS_SSO_REFUSED','phase'=>in_array($phase,$phases,true)?$phase:'unclassified','reason'=>$reason,'native_error_code'=>in_array($nativeCode,$codes,true)?$nativeCode:'unclassified'];
 }
+/** Request-scoped proof, after atomic ticket consumption.
+ * No password storage, SQL interception, direct cookie issuance or native-hook removal.
+ * Unknown/legacy rehash profiles fail before signon instead of blocking DB writes.
+ */
+function djc_wp_native_signon(WP_User $user) {
+    global $wp_filter;
+    $uid=(int)$user->ID;
+    if ($uid<1 || !user_can($user,'read') || !empty($user->spam) || !empty($user->deleted)) return new WP_Error('djc_account_mismatch','SSO account mismatch.');
+    // Core 6.8+ native format only. Never let a one-time proof become a new password.
+    if (!function_exists('wp_password_needs_rehash') || !str_starts_with($user->user_pass,'$wp$2y$') || wp_password_needs_rehash($user->user_pass,$uid)) return new WP_Error('djc_rehash_profile_unqualified','SSO hash profile is unqualified.');
+    foreach (['password_needs_rehash','wp_hash_password_algorithm','wp_hash_password_options'] as $hook) if (has_filter($hook)!==false) return new WP_Error('djc_rehash_profile_unqualified','SSO hash profile is unqualified.');
+    // Our verifier must run before third-party password checks, which may still refuse.
+    if (!empty($wp_filter['check_password']->callbacks[PHP_INT_MIN])) return new WP_Error('djc_verifier_order_unqualified','SSO verifier order is unqualified.');
+    $fresh=get_user_by('id',$uid);
+    if (!$fresh || !hash_equals($fresh->user_pass,$user->user_pass)) return new WP_Error('djc_account_mismatch','SSO account mismatch.');
+    $proof=bin2hex(random_bytes(32));$hash=$user->user_pass;$active=true;
+    $verify=static function($checked,$password,$stored,$id) use (&$active,&$proof,$hash,$uid) {
+        if (!$active || !is_string($password) || !is_string($stored) || (string)$id!==(string)$uid || !hash_equals($hash,$stored) || !hash_equals($proof,$password)) return $checked;
+        return true;
+    };
+    $bound=static fn($candidate)=>is_wp_error($candidate)?$candidate:(($candidate instanceof WP_User && (int)$candidate->ID===$uid)?$candidate:new WP_Error('djc_account_mismatch','SSO account mismatch.'));
+    add_filter('check_password',$verify,PHP_INT_MIN,4);
+    add_filter('authenticate',$bound,PHP_INT_MAX,1);
+    try { return wp_signon(['user_login'=>$user->user_login,'user_password'=>$proof,'remember'=>false],true); }
+    finally {
+        $active=false;$proof='';
+        remove_filter('check_password',$verify,PHP_INT_MIN);
+        remove_filter('authenticate',$bound,PHP_INT_MAX);
+    }
+}
+
 // Passive diagnostic for this connector's requests: never change redirects.
 function djc_wp_redirect_source(array $trace):string {
     foreach ($trace as $frame) {
@@ -134,16 +165,8 @@ add_action('login_init',function():void {
         $_POST['redirect_to']=$landing;$_REQUEST['redirect_to']=$landing;
         $phase='ticket';$uid=$p->redeem((string)($_POST['djc_ticket']??''),'djc_wp_version',time());$user=get_user_by('id',$uid);
         if (!$user || !user_can($user,'read')) throw new \DJCatalogSSO\Refused('CMS_ACCOUNT_REFUSED');
-        $primary=static function($current,$login,$password) use ($user) {
-            if (is_wp_error($current)) return $current;
-            if ($current instanceof WP_User && (int)$current->ID!==(int)$user->ID) return new WP_Error('djc_account_mismatch','SSO account mismatch.');
-            return $login===$user->user_login && $password==='DJC_ONE_TIME_PRIMARY' ? $user : $current;
-        };
-        $bound=static fn($candidate)=>is_wp_error($candidate)?$candidate:(($candidate instanceof WP_User && (int)$candidate->ID===$uid)?$candidate:new WP_Error('djc_account_mismatch','SSO account mismatch.'));
-        add_filter('authenticate',$primary,-1000,3);add_filter('authenticate',$bound,PHP_INT_MAX,1);
         $phase='native_login';
-        try { $logged=wp_signon(['user_login'=>$user->user_login,'user_password'=>'DJC_ONE_TIME_PRIMARY','remember'=>false],true); }
-        finally { remove_filter('authenticate',$primary,-1000);remove_filter('authenticate',$bound,PHP_INT_MAX); }
+        $logged=djc_wp_native_signon($user);
         if (is_wp_error($logged)) {$nativeCode=$logged->get_error_code();throw new \DJCatalogSSO\Refused('CMS_NATIVE_LOGIN_REFUSED');}
         wp_set_current_user((int)$logged->ID);
         // wp_signon retains normal authenticate/wp_login hooks, including Two-Factor UI.
